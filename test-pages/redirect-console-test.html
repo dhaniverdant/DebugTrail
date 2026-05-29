@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>DebugTrail — redirect + console test</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 40rem;
+        margin: 2rem auto;
+        line-height: 1.5;
+      }
+      button {
+        font-size: 1rem;
+        padding: 0.6rem 1rem;
+        cursor: pointer;
+      }
+      code {
+        background: #f4f4f5;
+        padding: 0.1rem 0.35rem;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Redirect + console test</h1>
+    <ol>
+      <li>Load this page via <code>http://localhost</code> (not <code>file://</code>).</li>
+      <li>Open DebugTrail → <strong>Start Capture</strong>.</li>
+      <li>Click the button below, then <strong>Stop Capture</strong> on the target page (or before).</li>
+    </ol>
+    <p>
+      <button type="button" id="trigger">Trigger Logs Then Redirect</button>
+    </p>
+    <script>
+      document.getElementById('trigger').addEventListener('click', function () {
+        console.log('Before redirect log');
+        console.warn('Before redirect warning');
+        console.error('Before redirect error');
+        Promise.reject(new Error('Before redirect unhandled rejection'));
+
+        setTimeout(function () {
+          var target = new URL('redirect-console-test-target.html', window.location.href);
+          target.searchParams.set('from', 'redirect-console-test');
+          window.location.href = target.href;
+        }, 500);
+      });
+    </script>
+  </body>
+</html>

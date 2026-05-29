@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>DebugTrail test page</title>
+  </head>
+  <body>
+    <h1>DebugTrail manual test</h1>
+    <p>Open the extension popup, click Start Capture, then use the buttons below.</p>
+    <button type="button" id="log">console.log</button>
+    <button type="button" id="warn">console.warn</button>
+    <button type="button" id="err">console.error</button>
+    <button type="button" id="throw">throw Error</button>
+    <button type="button" id="reject">unhandled rejection</button>
+    <button type="button" id="push">history.pushState</button>
+    <button type="button" id="redirect">location redirect</button>
+    <script>
+      document.getElementById('log').onclick = () => console.log('hello', { a: 1 });
+      document.getElementById('warn').onclick = () => console.warn('warning');
+      document.getElementById('err').onclick = () => console.error('error line');
+      document.getElementById('throw').onclick = () => {
+        throw new Error('test throw');
+      };
+      document.getElementById('reject').onclick = () => {
+        Promise.reject(new Error('test reject'));
+      };
+      document.getElementById('push').onclick = () => {
+        history.pushState({}, '', '?spa=1');
+      };
+      document.getElementById('redirect').onclick = () => {
+        location.href = 'test-page.html?redirected=1';
+      };
+    </script>
+  </body>
+</html>
