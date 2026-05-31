@@ -3,7 +3,8 @@ export type LogEntryType =
   | 'error'
   | 'unhandledrejection'
   | 'url_change'
-  | 'navigation_imminent';
+  | 'navigation_imminent'
+  | 'internal';
 
 export type ConsoleLevel = 'log' | 'warn' | 'error';
 

@@ -1,45 +1,26 @@
+import { PAGE_HOOK_SOURCE } from '../lib/constants';
 import type { ExtensionMessage } from '../types/messages';
+import {
+  isDebugTrailPageMessage,
+  type DebugTrailConsoleEventType,
+} from '../types/debugtrail-messages';
 import { isPageHookEvent, type PageHookEvent } from '../types/page-events';
 import type { ConsoleLevel, LogEntryType } from '../types/session';
 
 const hookUrl = chrome.runtime.getURL('page-hook.js');
 
-/** Cached capture state — avoids async checks that drop logs during redirects. */
+/** Cached tab id for LOG_EVENT; background falls back to sender.tab.id. */
 let captureTabId: number | null = null;
-let isCapturing = false;
 
-function setCaptureState(tabId: number | null, capturing: boolean): void {
+function setCaptureTabId(tabId: number | null): void {
   captureTabId = tabId;
-  isCapturing = capturing;
 }
 
-function forwardToBackground(
-  tabId: number,
-  type: LogEntryType,
-  payload: {
-    message: string;
-    level?: ConsoleLevel;
-    stack?: string;
-    url: string;
-    line?: number;
-    column?: number;
-  },
-): void {
-  chrome.runtime.sendMessage({
-    type: 'LOG_EVENT',
-    tabId,
-    entry: {
-      timestamp: Date.now(),
-      type,
-      level: payload.level,
-      message: payload.message,
-      stack: payload.stack,
-      url: payload.url,
-      line: payload.line,
-      column: payload.column,
-    },
-  } satisfies ExtensionMessage);
-}
+const CONSOLE_EVENT_TO_LEVEL: Record<DebugTrailConsoleEventType, ConsoleLevel> = {
+  LOG: 'log',
+  WARN: 'warn',
+  ERROR: 'error',
+};
 
 function mapPageEvent(data: PageHookEvent): {
   type: LogEntryType;
@@ -59,6 +40,70 @@ function mapPageEvent(data: PageHookEvent): {
     default:
       return null;
   }
+}
+
+function forwardLogEvent(entry: {
+  timestamp: number;
+  type: LogEntryType;
+  level?: ConsoleLevel;
+  message: string;
+  stack?: string;
+  url: string;
+  line?: number;
+  column?: number;
+}): void {
+  chrome.runtime.sendMessage({
+    type: 'LOG_EVENT',
+    ...(captureTabId !== null ? { tabId: captureTabId } : {}),
+    entry,
+  } satisfies ExtensionMessage);
+}
+
+function forwardDebugTrailMessage(data: unknown): void {
+  if (!isDebugTrailPageMessage(data)) return;
+
+  if (data.type === 'DEBUGTRAIL_CONSOLE_EVENT') {
+    forwardLogEvent({
+      timestamp: data.timestamp ?? Date.now(),
+      type: 'console',
+      level: CONSOLE_EVENT_TO_LEVEL[data.eventType],
+      message: data.message,
+      url: data.url ?? window.location.href,
+    });
+    return;
+  }
+
+  if (data.type === 'DEBUGTRAIL_INTERNAL') {
+    forwardLogEvent({
+      timestamp: data.timestamp ?? Date.now(),
+      type: 'internal',
+      message: `${data.eventType}: ${data.message}`,
+      url: data.url ?? window.location.href,
+    });
+  }
+}
+
+function forwardPageHookPayload(data: unknown): void {
+  if (!isPageHookEvent(data)) return;
+
+  const mapped = mapPageEvent(data);
+  if (!mapped) return;
+
+  forwardLogEvent({
+    timestamp: Date.now(),
+    type: mapped.type,
+    level: mapped.level,
+    message: data.message ?? '',
+    stack: data.stack,
+    url: data.url ?? window.location.href,
+    line: data.line,
+    column: data.column,
+  });
+}
+
+function handlePageMessage(data: unknown): void {
+  forwardDebugTrailMessage(data);
+  forwardPageHookPayload(data);
 }
 
 /** Fallback when background scripting injection is unavailable. */
@@ -83,10 +128,10 @@ async function syncCaptureStateFromSession(): Promise<void> {
     chrome.runtime.sendMessage({ type: 'GET_SESSION' } satisfies ExtensionMessage, (response) => {
       const session = response?.session;
       if (session?.isCapturing && session.tabId) {
-        setCaptureState(session.tabId, true);
+        setCaptureTabId(session.tabId);
         injectPageHookViaTag();
       } else {
-        setCaptureState(null, false);
+        setCaptureTabId(null);
       }
       resolve();
     });
@@ -96,34 +141,25 @@ async function syncCaptureStateFromSession(): Promise<void> {
 window.addEventListener(
   'message',
   (event) => {
-    if (event.source !== window || !isPageHookEvent(event.data)) return;
-    if (!isCapturing || captureTabId === null) return;
+    handlePageMessage(event.data);
+  },
+  true,
+);
 
-    const data = event.data;
-    const mapped = mapPageEvent(data);
-    if (!mapped) return;
-
-    forwardToBackground(captureTabId, mapped.type, {
-      level: mapped.level,
-      message: data.message ?? '',
-      stack: data.stack,
-      url: data.url ?? window.location.href,
-      line: data.line,
-      column: data.column,
-    });
+document.addEventListener(
+  PAGE_HOOK_SOURCE,
+  (event) => {
+    handlePageMessage((event as CustomEvent).detail);
   },
   true,
 );
 
 chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
   if (message.type === 'INJECT_HOOK') {
-    setCaptureState(message.tabId, true);
-    // Primary injection is done by the background via chrome.scripting.executeScript.
-    // Tag fallback only when the content script loads before that completes.
-    injectPageHookViaTag();
+    setCaptureTabId(message.tabId);
   }
   if (message.type === 'IS_CAPTURING' && !message.isCapturing) {
-    setCaptureState(null, false);
+    setCaptureTabId(null);
   }
 });
 

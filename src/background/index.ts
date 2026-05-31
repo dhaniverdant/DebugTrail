@@ -1,4 +1,4 @@
-import { injectPageHook } from '../lib/inject-page-hook';
+import { injectConsolePatch, injectPageHook } from '../lib/inject-page-hook';
 import { clampMessage } from '../lib/serialize';
 import { getSession, setSession, trimEntries } from '../lib/storage';
 import { uuid } from '../lib/uuid';
@@ -31,13 +31,14 @@ async function startCapture(tabId: number): Promise<MessageResponse> {
 
   await setSession(session);
 
-  await injectPageHook(tabId);
-
   try {
     await chrome.tabs.sendMessage(tabId, { type: 'INJECT_HOOK', tabId });
   } catch {
     // Content script may not be ready yet; re-inject on navigation via onCommitted
   }
+
+  await injectPageHook(tabId);
+  await injectConsolePatch(tabId);
 
   return { ok: true, session };
 }
@@ -138,12 +139,13 @@ function setupWebNavigation(): void {
         url: toUrl,
       });
 
-      await injectPageHook(details.tabId);
       try {
         await chrome.tabs.sendMessage(details.tabId, { type: 'INJECT_HOOK', tabId: details.tabId });
       } catch {
         // content script not ready on this document yet
       }
+      await injectPageHook(details.tabId);
+      await injectConsolePatch(details.tabId);
     })();
   };
 

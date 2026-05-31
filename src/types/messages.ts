@@ -36,7 +36,7 @@ export interface ClearSessionMessage extends BaseMessage {
 
 export interface LogEventMessage extends BaseMessage {
   type: 'LOG_EVENT';
-  tabId: number;
+  tabId?: number;
   entry: Omit<LogEntry, 'id'> & { id?: string };
 }
 

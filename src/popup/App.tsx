@@ -5,7 +5,11 @@ import type { CaptureSession, ExportPayload, LogEntry } from '../types/session';
 
 const EXTENSION_VERSION = '0.1.0';
 
+/** Hide DEBUGTRAIL_INTERNAL diagnostics in popup once console capture is verified. */
+const HIDE_INTERNAL_DIAGNOSTICS = true;
+
 function levelColor(entry: LogEntry): string {
+  if (entry.type === 'internal') return 'text-zinc-500';
   if (entry.type === 'error' || entry.type === 'unhandledrejection') return 'text-red-400';
   if (entry.level === 'warn') return 'text-amber-400';
   if (entry.level === 'error') return 'text-red-400';
@@ -22,6 +26,16 @@ function formatTime(ts: number): string {
     second: '2-digit',
     fractionalSecondDigits: 3,
   });
+}
+
+function entryLabel(entry: LogEntry): string {
+  if (entry.type === 'internal') return 'DEBUGTRAIL_INTERNAL';
+  if (entry.type === 'console' && entry.level) {
+    if (entry.level === 'log') return 'LOG';
+    if (entry.level === 'warn') return 'WARN';
+    if (entry.level === 'error') return 'ERROR';
+  }
+  return (entry.level ?? entry.type).toUpperCase();
 }
 
 export default function App() {
@@ -127,7 +141,9 @@ export default function App() {
   };
 
   const capturing = session?.isCapturing ?? false;
-  const entries = [...(session?.entries ?? [])].reverse();
+  const entries = [...(session?.entries ?? [])]
+    .filter((entry) => !(HIDE_INTERNAL_DIAGNOSTICS && entry.type === 'internal'))
+    .reverse();
 
   return (
     <div className="flex min-h-[480px] flex-col p-4">
@@ -223,7 +239,7 @@ export default function App() {
               <div className="flex items-baseline gap-2">
                 <span className="shrink-0 font-mono text-zinc-600">{formatTime(entry.timestamp)}</span>
                 <span className={`shrink-0 uppercase ${levelColor(entry)}`}>
-                  {entry.level ?? entry.type}
+                  {entryLabel(entry)}
                 </span>
               </div>
               <p className={`mt-0.5 break-all ${levelColor(entry)}`}>{entry.message}</p>

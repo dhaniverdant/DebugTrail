@@ -1,22 +1,19 @@
 /**
  * Runs in the page's JS world (not the content-script isolated world).
  * Must not use chrome.* APIs.
- * Wrapped in an IIFE so reinjection never redeclares top-level bindings.
+ * Console patching is handled separately by injectConsolePatch() in the background.
  */
 
 (() => {
-  type WindowWithPatchFlag = Window & { __DEBUGTRAIL_CONSOLE_PATCHED__?: boolean };
+  type WindowWithListenerFlag = Window & { __DEBUGTRAIL_HOOK_LISTENERS__?: boolean };
 
-  const pageWindow = window as WindowWithPatchFlag;
-  if (pageWindow.__DEBUGTRAIL_CONSOLE_PATCHED__) {
+  const pageWindow = window as WindowWithListenerFlag;
+  if (pageWindow.__DEBUGTRAIL_HOOK_LISTENERS__) {
     return;
   }
-  pageWindow.__DEBUGTRAIL_CONSOLE_PATCHED__ = true;
 
   /** Must match PAGE_HOOK_SOURCE in src/lib/constants.ts */
   const MESSAGE_SOURCE = 'debugtrail-page-hook';
-
-  type HookLevel = 'log' | 'warn' | 'error';
 
   interface PageEvent {
     source: typeof MESSAGE_SOURCE;
@@ -26,7 +23,7 @@
       | 'unhandledrejection'
       | 'url_change'
       | 'navigation_imminent';
-    level?: HookLevel;
+    level?: 'log' | 'warn' | 'error';
     message?: string;
     stack?: string;
     url?: string;
@@ -43,6 +40,17 @@
       ...event,
     };
     window.postMessage(payload, '*');
+    try {
+      document.documentElement?.dispatchEvent(
+        new CustomEvent(MESSAGE_SOURCE, {
+          detail: payload,
+          bubbles: true,
+          composed: true,
+        }),
+      );
+    } catch {
+      // document may not exist yet at document_start
+    }
   }
 
   function serializeArgs(args: unknown[]): string {
@@ -59,17 +67,6 @@
         }
       })
       .join(' ');
-  }
-
-  function patchConsole(): void {
-    const levels: HookLevel[] = ['log', 'warn', 'error'];
-    for (const level of levels) {
-      const nativeMethod = console[level].bind(console);
-      console[level] = (...args: unknown[]) => {
-        postEvent({ kind: 'console', level, message: serializeArgs(args) });
-        nativeMethod(...args);
-      };
-    }
   }
 
   function patchErrors(): void {
@@ -148,8 +145,9 @@
     window.addEventListener('pagehide', notify);
   }
 
-  patchConsole();
   patchErrors();
   patchHistory();
   patchNavigationImminent();
+
+  pageWindow.__DEBUGTRAIL_HOOK_LISTENERS__ = true;
 })();
